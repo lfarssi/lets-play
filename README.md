@@ -63,6 +63,7 @@ Users:
 - `GET /users` (admin)
 - `GET /users/{id}` (admin)
 - `GET /users/me` (auth)
+- `PUT /users/{id}` (admin)
 - `DELETE /users/{id}` (admin)
 
 **Auth Flow (quick example)**

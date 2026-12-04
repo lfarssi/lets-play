@@ -1,7 +1,10 @@
 package com.letsplay.user;
 
+import com.letsplay.exception.ConflictException;
 import com.letsplay.exception.NotFoundException;
+import com.letsplay.user.dto.UpdateUserRequest;
 import com.letsplay.user.dto.UserResponse;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -9,8 +12,12 @@ import java.util.List;
 @Service
 public class UserService {
     private final UserRepository repo;
+    private final PasswordEncoder encoder;
 
-    public UserService(UserRepository repo) { this.repo = repo; }
+    public UserService(UserRepository repo, PasswordEncoder encoder) {
+        this.repo = repo;
+        this.encoder = encoder;
+    }
 
     public List<UserResponse> list() {
         return repo.findAll().stream().map(this::toResponse).toList();
@@ -19,6 +26,34 @@ public class UserService {
     public UserResponse get(String id) {
         User u = repo.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
         return toResponse(u);
+    }
+
+    public UserResponse update(String id, UpdateUserRequest req) {
+        User u = repo.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
+
+        if (req.name() != null) {
+            u.setName(req.name().trim());
+        }
+
+        if (req.email() != null) {
+            String normalizedEmail = req.email().trim().toLowerCase();
+            repo.findByEmail(normalizedEmail)
+                    .filter(existing -> !existing.getId().equals(u.getId()))
+                    .ifPresent(existing -> {
+                        throw new ConflictException("Email already in use");
+                    });
+            u.setEmail(normalizedEmail);
+        }
+
+        if (req.password() != null) {
+            u.setPasswordHash(encoder.encode(req.password()));
+        }
+
+        if (req.role() != null) {
+            u.setRole(req.role());
+        }
+
+        return toResponse(repo.save(u));
     }
 
     public void delete(String id) {

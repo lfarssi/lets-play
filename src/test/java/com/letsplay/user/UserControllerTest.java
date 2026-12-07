@@ -10,20 +10,28 @@ import com.letsplay.security.JwtService;
 import com.letsplay.user.dto.CreateUserRequest;
 import com.letsplay.user.dto.UpdateUserRequest;
 import com.letsplay.user.dto.UserResponse;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
+import java.util.Date;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -37,6 +45,9 @@ class UserControllerTest {
 
     @Autowired
     private JwtService jwtService;
+
+    @Value("${jwt.secret}")
+    private String jwtSecret;
 
     @MockitoBean
     private UserService userService;
@@ -72,6 +83,87 @@ class UserControllerTest {
                 .passwordHash("hash")
                 .role(User.Role.ROLE_USER)
                 .build();
+    }
+
+    @Test
+    void request_withMalformedJwt_returns401() throws Exception {
+        mockMvc.perform(get("/users/me")
+                        .header("Authorization", "Bearer invalid.jwt.token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Invalid token"));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void request_withExpiredJwt_returns401TokenExpired() throws Exception {
+        String expiredToken = Jwts.builder()
+                .subject("user-1")
+                .claim("email", "jane@demo.com")
+                .claim("role", "ROLE_USER")
+                .issuedAt(Date.from(Instant.now().minusSeconds(120)))
+                .expiration(Date.from(Instant.now().minusSeconds(60)))
+                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes()))
+                .compact();
+
+        mockMvc.perform(get("/users/me")
+                        .header("Authorization", "Bearer " + expiredToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Token expired"));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void create_duplicateKeyException_returns409() throws Exception {
+        User admin = adminUser();
+        when(userService.create(any(CreateUserRequest.class)))
+                .thenThrow(new DuplicateKeyException("duplicate key"));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"password123"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void users_methodNotAllowed_returns405() throws Exception {
+        User admin = adminUser();
+
+        mockMvc.perform(patch("/users/user-1")
+                        .header("Authorization", authHeaderFor(admin)))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405));
+    }
+
+    @Test
+    void users_malformedJson_returns400() throws Exception {
+        User admin = adminUser();
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Malformed request body"));
+    }
+
+    @Test
+    void users_databaseUnavailable_returns503() throws Exception {
+        User admin = adminUser();
+        when(userService.list()).thenThrow(new DataAccessResourceFailureException("mongo down"));
+
+        mockMvc.perform(get("/users")
+                        .header("Authorization", authHeaderFor(admin)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503));
     }
 
     @Test

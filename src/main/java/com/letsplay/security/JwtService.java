@@ -29,7 +29,7 @@ public class JwtService {
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(expirationMinutes * 60);
 
-        return Jwts.builder()c
+        return Jwts.builder()
                 .subject(userId)
                 .claims(Map.of("email", email, "role", role))
                 .issuedAt(Date.from(now))

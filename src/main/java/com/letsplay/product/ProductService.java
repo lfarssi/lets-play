@@ -4,6 +4,7 @@ import com.letsplay.exception.*;
 import com.letsplay.product.dto.*;
 import com.letsplay.user.User;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -13,10 +14,16 @@ public class ProductService {
 
     private final ProductRepository repo;
 
+    @Autowired
     public ProductService(ProductRepository repo) { this.repo = repo; }
 
     public List<ProductResponse> listAll() {
         return repo.findAll().stream().map(this::toResponse).toList();
+    }
+
+    public ProductResponse get(String id) {
+        Product p = repo.findById(id).orElseThrow(() -> new NotFoundException("Product not found"));
+        return toResponse(p);
     }
 
     public ProductResponse create(ProductRequest req, User user) {

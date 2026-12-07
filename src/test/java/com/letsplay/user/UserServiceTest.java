@@ -2,6 +2,7 @@ package com.letsplay.user;
 
 import com.letsplay.exception.ConflictException;
 import com.letsplay.exception.NotFoundException;
+import com.letsplay.user.dto.CreateUserRequest;
 import com.letsplay.user.dto.UpdateUserRequest;
 import com.letsplay.user.dto.UserResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,67 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         service = new UserService(repo, encoder);
+    }
+
+    @Test
+    void create_createsUserWithSpecifiedRoleAndNormalizedFields() {
+        when(repo.existsByEmail("new@demo.com")).thenReturn(false);
+        when(encoder.encode("password123")).thenReturn("encoded-hash");
+        when(repo.save(any(User.class))).thenAnswer(inv -> {
+            User saved = inv.getArgument(0);
+            saved.setId("u-new");
+            return saved;
+        });
+
+        CreateUserRequest req = new CreateUserRequest(
+                "  New Admin  ",
+                "  NEW@DEMO.COM  ",
+                "password123",
+                User.Role.ROLE_ADMIN
+        );
+
+        UserResponse res = service.create(req);
+
+        assertEquals("u-new", res.id());
+        assertEquals("New Admin", res.name());
+        assertEquals("new@demo.com", res.email());
+        assertEquals("ROLE_ADMIN", res.role());
+        verify(encoder).encode("password123");
+        verify(repo).save(argThat(u ->
+                "New Admin".equals(u.getName())
+                        && "new@demo.com".equals(u.getEmail())
+                        && "encoded-hash".equals(u.getPasswordHash())
+                        && User.Role.ROLE_ADMIN == u.getRole()
+        ));
+    }
+
+    @Test
+    void create_defaultsRoleToUserWhenRoleIsNull() {
+        when(repo.existsByEmail("jane@demo.com")).thenReturn(false);
+        when(encoder.encode("password123")).thenReturn("encoded-hash");
+        when(repo.save(any(User.class))).thenAnswer(inv -> {
+            User saved = inv.getArgument(0);
+            saved.setId("u-2");
+            return saved;
+        });
+
+        CreateUserRequest req = new CreateUserRequest("Jane", "jane@demo.com", "password123", null);
+
+        UserResponse res = service.create(req);
+
+        assertEquals("u-2", res.id());
+        assertEquals("ROLE_USER", res.role());
+    }
+
+    @Test
+    void create_throwsConflictWhenEmailAlreadyExists() {
+        when(repo.existsByEmail("taken@demo.com")).thenReturn(true);
+
+        CreateUserRequest req = new CreateUserRequest("Jane", "  TAKEN@demo.com ", "password123", User.Role.ROLE_USER);
+
+        assertThrows(ConflictException.class, () -> service.create(req));
+        verify(repo, never()).save(any());
+        verifyNoInteractions(encoder);
     }
 
     @Test

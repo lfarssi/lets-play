@@ -15,6 +15,28 @@ services:
     volumes:
       - mongo_data:/data/db
       - ./mongo_init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: letsplay-app
+    ports:
+      - "8443:8443"
+    env_file:
+      - .env
+    environment:
+      SPRING_MONGODB_URI: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB}?authSource=${MONGO_DB}
+    depends_on:
+      mongo:
+        condition: service_healthy
     restart: unless-stopped
 
   mongo-express:

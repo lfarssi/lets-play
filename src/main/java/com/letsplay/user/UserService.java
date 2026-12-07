@@ -2,8 +2,10 @@ package com.letsplay.user;
 
 import com.letsplay.exception.ConflictException;
 import com.letsplay.exception.NotFoundException;
+import com.letsplay.user.dto.CreateUserRequest;
 import com.letsplay.user.dto.UpdateUserRequest;
 import com.letsplay.user.dto.UserResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -14,9 +16,26 @@ public class UserService {
     private final UserRepository repo;
     private final PasswordEncoder encoder;
 
+    @Autowired
     public UserService(UserRepository repo, PasswordEncoder encoder) {
         this.repo = repo;
         this.encoder = encoder;
+    }
+
+    public UserResponse create(CreateUserRequest req) {
+        String normalizedEmail = req.email().trim().toLowerCase();
+        if (repo.existsByEmail(normalizedEmail)) {
+            throw new ConflictException("Email already in use");
+        }
+
+        User user = User.builder()
+                .name(req.name().trim())
+                .email(normalizedEmail)
+                .passwordHash(encoder.encode(req.password()))
+                .role(req.role() != null ? req.role() : User.Role.ROLE_USER)
+                .build();
+
+        return toResponse(repo.save(user));
     }
 
     public List<UserResponse> list() {

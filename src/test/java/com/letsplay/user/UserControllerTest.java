@@ -7,6 +7,7 @@ import com.letsplay.exception.NotFoundException;
 import com.letsplay.security.CustomUserDetailsService;
 import com.letsplay.security.JwtAuthFilter;
 import com.letsplay.security.JwtService;
+import com.letsplay.user.dto.CreateUserRequest;
 import com.letsplay.user.dto.UpdateUserRequest;
 import com.letsplay.user.dto.UserResponse;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,8 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -69,6 +72,140 @@ class UserControllerTest {
                 .passwordHash("hash")
                 .role(User.Role.ROLE_USER)
                 .build();
+    }
+
+    @Test
+    void me_asAuthenticatedUser_returnsOwnProfile() throws Exception {
+        User regular = regularUser();
+        when(userService.get("user-1"))
+                .thenReturn(new UserResponse("user-1", "Jane", "jane@demo.com", "ROLE_USER"));
+
+        mockMvc.perform(get("/users/me")
+                        .header("Authorization", authHeaderFor(regular)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("user-1"))
+                .andExpect(jsonPath("$.email").value("jane@demo.com"));
+    }
+
+    @Test
+    void create_unsupportedMediaType_returns415() throws Exception {
+        User admin = adminUser();
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("{\"name\":\"Bob\"}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.status").value(415));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void create_asAdmin_returnsCreatedUser() throws Exception {
+        User admin = adminUser();
+        when(userService.create(any(CreateUserRequest.class)))
+                .thenReturn(new UserResponse("user-2", "Bob", "bob@demo.com", "ROLE_ADMIN"));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"password123","role":"ROLE_ADMIN"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value("user-2"))
+                .andExpect(jsonPath("$.name").value("Bob"))
+                .andExpect(jsonPath("$.email").value("bob@demo.com"))
+                .andExpect(jsonPath("$.role").value("ROLE_ADMIN"));
+    }
+
+    @Test
+    void create_asNonAdmin_returnsForbidden() throws Exception {
+        User regular = regularUser();
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(regular))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"password123","role":"ROLE_USER"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void create_withoutToken_returnsUnauthorized() throws Exception {
+        mockMvc.perform(post("/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"password123"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void create_invalidPayload_returnsBadRequest() throws Exception {
+        User admin = adminUser();
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"   ","email":"bob@demo.com","password":"password123"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"not-an-email","password":"password123"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"short"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"bob@demo.com","password":"password123","role":"ROLE_INVALID"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void create_emailConflict_returns409() throws Exception {
+        User admin = adminUser();
+        when(userService.create(any(CreateUserRequest.class)))
+                .thenThrow(new ConflictException("Email already in use"));
+
+        mockMvc.perform(post("/users")
+                        .header("Authorization", authHeaderFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Bob","email":"taken@demo.com","password":"password123"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
     }
 
     @Test

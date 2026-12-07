@@ -5,6 +5,7 @@ import com.letsplay.exception.ConflictException;
 import com.letsplay.security.JwtService;
 import com.letsplay.user.User;
 import com.letsplay.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ public class AuthService {
     private final AuthenticationManager authManager;
     private final JwtService jwtService;
 
+    @Autowired
     public AuthService(UserRepository userRepo, PasswordEncoder encoder,
                        AuthenticationManager authManager, JwtService jwtService) {
         this.userRepo = userRepo;
@@ -26,11 +28,12 @@ public class AuthService {
     }
 
     public void register(RegisterRequest req) {
-        if (userRepo.existsByEmail(req.email())) throw new ConflictException("Email already in use");
+        String email = req.email().trim().toLowerCase();
+        if (userRepo.existsByEmail(email)) throw new ConflictException("Email already in use");
 
         User u = User.builder()
-                .name(req.name())
-                .email(req.email().toLowerCase())
+                .name(req.name().trim())
+                .email(email)
                 .passwordHash(encoder.encode(req.password()))
                 .role(User.Role.ROLE_USER)
                 .build();

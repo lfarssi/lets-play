@@ -35,11 +35,17 @@ Generate it once:
 ./generateCertificat.sh
 ```
 
-**Run MongoDB (Docker)**
+**Run with Docker (MongoDB + Mongo Express + API)**
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
+API base URL: `https://localhost:8443`
 Mongo Express UI: `http://localhost:8082`
+
+**Run MongoDB only (Docker)**
+```bash
+docker compose up -d mongo mongo-express
+```
 
 **Run the API**
 ```bash
@@ -55,11 +61,13 @@ Auth:
 
 Products:
 - `GET /products` (public)
+- `GET /products/{id}` (public)
 - `POST /products` (auth)
 - `PUT /products/{id}` (auth, owner or admin)
 - `DELETE /products/{id}` (auth, owner or admin)
 
 Users:
+- `POST /users` (admin)
 - `GET /users` (admin)
 - `GET /users/{id}` (admin)
 - `GET /users/me` (auth)

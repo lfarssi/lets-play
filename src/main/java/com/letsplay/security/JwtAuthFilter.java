@@ -38,10 +38,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     public boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
         String path = request.getServletPath();
-        if (path.startsWith("/auth/") || (path.equals("/products") && request.getMethod()=="GET")) {
-            return true;
+        if (path == null || path.isEmpty()) {
+            path = request.getRequestURI();
         }
-        return false;
+        boolean isPublicProductGet = "GET".equals(request.getMethod())
+                && (path.equals("/products") || path.startsWith("/products/"));
+        return path.startsWith("/auth/") || isPublicProductGet;
     }
 
     @Override
